@@ -1,0 +1,219 @@
+{
+  "name": "svlynna · 03 Smart follow-up (24–72h)",
+  "nodes": [
+    {
+      "id": "00000000-0000-4000-8000-000000000302",
+      "name": "Note 0301",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -300
+      ],
+      "parameters": {
+        "content": "## 03 · Smart follow-up\n\nEvery weekday 10:00: find `pending` conversations, keep the ones where the customer's last message is 24–72 h old (still inside WhatsApp's re-engagement window for templates), and send the `follow_up_gentle` template once. Contacts get a `followed-up` tag so nobody is chased twice.",
+        "width": 500,
+        "height": 220
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000303",
+      "name": "Weekdays 10:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 10 * * 1-5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000304",
+      "name": "List pending conversations",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.WACRM_BASE_URL }}/api/v1/conversations?status=pending&limit=100",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "wacrm API key"
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000305",
+      "name": "Split conversations",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "fieldToSplitOut": "data",
+        "options": {}
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000306",
+      "name": "Pick due follow-ups",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Keep conversations whose last activity is 24–72h old and not yet followed up.\nconst now = Date.now();\nconst H = 3600 * 1000;\nreturn $input.all().filter(({ json: c }) => {\n  if (!c.contact?.phone) return false;\n  const last = new Date(c.last_message_at || c.updated_at).getTime();\n  const age = now - last;\n  const tags = (c.contact?.tags || []).map(t => t.name);\n  return age >= 24 * H && age <= 72 * H && !tags.includes('followed-up');\n}).map(({ json: c }) => ({ json: {\n  phone: c.contact.phone,\n  name: c.contact.name || 'there',\n  conversation_id: c.id,\n} }));"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000307",
+      "name": "Send follow-up template",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WACRM_BASE_URL }}/api/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ to: $json.phone, type: 'template', template: { name: 'follow_up_gentle', language: 'en_US', params: [$json.name] } }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "wacrm API key"
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000308",
+      "name": "Tag followed-up",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WACRM_BASE_URL }}/api/v1/contacts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ phone: $('Pick due follow-ups').item.json.phone, tags: ['followed-up'] }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "wacrm API key"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Weekdays 10:00": {
+      "main": [
+        [
+          {
+            "node": "List pending conversations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List pending conversations": {
+      "main": [
+        [
+          {
+            "node": "Split conversations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split conversations": {
+      "main": [
+        [
+          {
+            "node": "Pick due follow-ups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick due follow-ups": {
+      "main": [
+        [
+          {
+            "node": "Send follow-up template",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send follow-up template": {
+      "main": [
+        [
+          {
+            "node": "Tag followed-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "name": "svlynna"
+    },
+    {
+      "name": "wacrm"
+    },
+    {
+      "name": "follow-up"
+    }
+  ],
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "author": "svlynna"
+  }
+}

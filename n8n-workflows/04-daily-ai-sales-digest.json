@@ -1,0 +1,323 @@
+{
+  "name": "svlynna · 04 Daily AI sales digest",
+  "nodes": [
+    {
+      "id": "00000000-0000-4000-8000-000000000402",
+      "name": "Note 0401",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -280
+      ],
+      "parameters": {
+        "content": "## 04 · Daily AI sales digest\n\nEvery morning: pull yesterday's new contacts and open conversations from wacrm, compute the numbers in code, let Claude write a short manager briefing (highlights, risks, 3 actions), and email it.",
+        "width": 480,
+        "height": 200
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000403",
+      "name": "Every day 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000404",
+      "name": "New contacts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        -80
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.WACRM_BASE_URL }}/api/v1/contacts?limit=100",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "wacrm API key"
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000405",
+      "name": "Open conversations",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        80
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.WACRM_BASE_URL }}/api/v1/conversations?status=open&limit=100",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "wacrm API key"
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000406",
+      "name": "Merge",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "append"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000407",
+      "name": "Compute KPIs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Numbers are computed here, not by the model, so the digest can't hallucinate them.\nconst [contactsRes, convRes] = $input.all().map(i => i.json);\nconst since = Date.now() - 24 * 3600 * 1000;\nconst contacts = (contactsRes?.data || []).filter(c => new Date(c.created_at).getTime() >= since);\nconst open = convRes?.data || [];\nconst byTag = {};\nfor (const c of contacts) for (const t of c.tags || []) byTag[t.name] = (byTag[t.name] || 0) + 1;\nconst fromAds = contacts.filter(c => c.referral_source?.source_type === 'ad').length;\nreturn [{ json: { kpis: {\n  new_contacts_24h: contacts.length,\n  from_click_to_whatsapp_ads: fromAds,\n  open_conversations: open.length,\n  unassigned_open: open.filter(c => !c.assigned_agent_id).length,\n  tags_24h: byTag,\n} } }];"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000408",
+      "name": "Claude · write digest",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2026-10-21"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'claude-haiku-5-5',\n  max_tokens: 1024,\n  output_config: { effort: 'low', format: { type: 'json_schema', schema: {\"type\":\"object\",\"properties\":{\"headline\":{\"type\":\"string\"},\"highlights\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"risks\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"actions_today\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"headline\",\"highlights\",\"risks\",\"actions_today\"],\"additionalProperties\":false} } },\n  system: \"You write a short morning briefing for a sales manager from CRM KPIs. Use only the numbers given. Max 3 items per list, each under 20 words.\",\n  messages: [{ role: 'user', content: 'KPIs (last 24h): ' + JSON.stringify($json.kpis) }]\n}) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Anthropic API key (x-api-key)"
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000409",
+      "name": "Parse digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Claude returns structured output as the text of the first text block.\nconst res = $json;\nif (res.stop_reason === 'refusal') {\n  throw new Error('Claude declined this request: ' + JSON.stringify(res.stop_details));\n}\nconst text = (res.content || []).find(b => b.type === 'text')?.text;\nif (!text) throw new Error('No text block in Claude response');\nconst ai = JSON.parse(text);\nreturn { json: { ...$('Compute KPIs').item.json, ai } };"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000410",
+      "name": "Build email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const { ai, kpis } = $json;\nconst li = a => a.map(x => `<li>${x}</li>`).join('');\nconst html = `<h2>${ai.headline}</h2>\n<table cellpadding=\"6\" style=\"border-collapse:collapse;font-family:sans-serif\">\n<tr><td>New contacts (24h)</td><td><b>${kpis.new_contacts_24h}</b></td></tr>\n<tr><td>From WhatsApp ads</td><td>${kpis.from_click_to_whatsapp_ads}</td></tr>\n<tr><td>Open conversations</td><td>${kpis.open_conversations}</td></tr>\n<tr><td>Unassigned</td><td>${kpis.unassigned_open}</td></tr></table>\n<h3>Highlights</h3><ul>${li(ai.highlights)}</ul>\n<h3>Risks</h3><ul>${li(ai.risks)}</ul>\n<h3>Do today</h3><ol>${li(ai.actions_today)}</ol>`;\nreturn { json: { subject: 'CRM daily digest: ' + ai.headline, html } };"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000411",
+      "name": "Email manager",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "fromEmail": "crm-bot@example.com",
+        "toEmail": "manager@example.com",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {}
+      },
+      "credentials": {
+        "smtp": {
+          "id": "",
+          "name": "SMTP"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every day 08:00": {
+      "main": [
+        [
+          {
+            "node": "New contacts",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Open conversations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New contacts": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open conversations": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Compute KPIs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute KPIs": {
+      "main": [
+        [
+          {
+            "node": "Claude · write digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude · write digest": {
+      "main": [
+        [
+          {
+            "node": "Parse digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse digest": {
+      "main": [
+        [
+          {
+            "node": "Build email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build email": {
+      "main": [
+        [
+          {
+            "node": "Email manager",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "name": "svlynna"
+    },
+    {
+      "name": "wacrm"
+    },
+    {
+      "name": "AI"
+    },
+    {
+      "name": "reporting"
+    }
+  ],
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "author": "svlynna"
+  }
+}

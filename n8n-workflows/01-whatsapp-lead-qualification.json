@@ -1,0 +1,493 @@
+{
+  "name": "svlynna · 01 WhatsApp lead qualification (AI)",
+  "nodes": [
+    {
+      "id": "00000000-0000-4000-8000-000000000102",
+      "name": "Note 0101",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -320
+      ],
+      "parameters": {
+        "content": "## 01 · WhatsApp lead qualification\n\nwacrm `message.received` webhook → verify HMAC signature → Claude scores the lead → tags are added to the contact in wacrm → simple questions get an instant reply, hot leads and sensitive messages go to the sales team (Slack + Google Sheet).\n\n**Env:** `WACRM_BASE_URL`, `WACRM_WEBHOOK_SECRET`, `NODE_FUNCTION_ALLOW_BUILTIN=crypto`",
+        "width": 520,
+        "height": 240
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000103",
+      "name": "wacrm webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wacrm-inbound",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "webhookId": "a1b2c3d4-0001-4000-8000-000000000001"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000104",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// wacrm signs every delivery: X-Wacrm-Signature: t=<unix>,v1=<hex>\n// v1 = HMAC-SHA256(secret, `${t}.${rawBody}`). Reject bad or stale (>5 min) calls.\nconst crypto = require('crypto');\nconst secret = $env.WACRM_WEBHOOK_SECRET;\nconst out = [];\nfor (let i = 0; i < $input.all().length; i++) {\n  const item = $input.all()[i];\n  const header = item.json.headers['x-wacrm-signature'] || '';\n  const m = header.match(/t=(\\d+),v1=([0-9a-f]+)/);\n  if (!m) throw new Error('Missing X-Wacrm-Signature');\n  const [, t, v1] = m;\n  if (Math.abs(Date.now() / 1000 - Number(t)) > 300) throw new Error('Stale webhook');\n  const raw = (await this.helpers.getBinaryDataBuffer(i, 'data')).toString('utf8');\n  const expected = crypto.createHmac('sha256', secret).update(`${t}.${raw}`).digest('hex');\n  if (expected.length !== v1.length ||\n      !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(v1))) {\n    throw new Error('Bad webhook signature');\n  }\n  out.push({ json: JSON.parse(raw) });\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000106",
+      "name": "Text message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "00000000-0000-4000-8000-000000000105",
+              "leftValue": "={{ $json.event === 'message.received' && $json.data.content_type === 'text' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000107",
+      "name": "Get contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.WACRM_BASE_URL }}/api/v1/contacts/{{ $json.data.contact_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "wacrm API key"
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000111",
+      "name": "Collect context",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "00000000-0000-4000-8000-000000000108",
+              "name": "contact",
+              "type": "object",
+              "value": "={{ $json.data }}"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000109",
+              "name": "text",
+              "type": "string",
+              "value": "={{ $('Text message?').item.json.data.text }}"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000110",
+              "name": "conversation_id",
+              "type": "string",
+              "value": "={{ $('Text message?').item.json.data.conversation_id }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000112",
+      "name": "Claude · qualify lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2026-10-21"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'claude-haiku-5-5',\n  max_tokens: 1024,\n  output_config: { effort: 'low', format: { type: 'json_schema', schema: {\"type\":\"object\",\"properties\":{\"intent\":{\"type\":\"string\",\"enum\":[\"pricing\",\"booking\",\"support\",\"complaint\",\"spam\",\"other\"]},\"lead_score\":{\"type\":\"string\",\"enum\":[\"hot\",\"warm\",\"cold\"]},\"language\":{\"type\":\"string\"},\"summary\":{\"type\":\"string\"},\"needs_human\":{\"type\":\"boolean\"},\"suggested_reply\":{\"type\":\"string\"}},\"required\":[\"intent\",\"lead_score\",\"language\",\"summary\",\"needs_human\",\"suggested_reply\"],\"additionalProperties\":false} } },\n  system: \"You qualify inbound WhatsApp messages for a small business CRM.\\nScore the lead: \\\"hot\\\" = ready to buy or book now, \\\"warm\\\" = interested but exploring, \\\"cold\\\" = no buying intent.\\nSet needs_human to true for complaints, refunds, legal or medical questions, angry tone, or anything you are unsure about.\\nsuggested_reply: a short, friendly WhatsApp reply (max 2 sentences) in the customer's language. Never invent prices, dates or policies; if those are needed, say a teammate will confirm shortly.\",\n  messages: [{ role: 'user', content: 'Customer: ' + ($json.contact.name || 'unknown') + (($json.contact.company) ? ' (' + $json.contact.company + ')' : '') + '\\nExisting tags: ' + (($json.contact.tags || []).map(t => t.name).join(', ') || 'none') + '\\nMessage: ' + $json.text }]\n}) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Anthropic API key (x-api-key)"
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000113",
+      "name": "Parse AI result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Claude returns structured output as the text of the first text block.\nconst res = $json;\nif (res.stop_reason === 'refusal') {\n  throw new Error('Claude declined this request: ' + JSON.stringify(res.stop_details));\n}\nconst text = (res.content || []).find(b => b.type === 'text')?.text;\nif (!text) throw new Error('No text block in Claude response');\nconst ai = JSON.parse(text);\nreturn { json: { ...$('Collect context').item.json, ai } };"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000114",
+      "name": "Tag contact in wacrm",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WACRM_BASE_URL }}/api/v1/contacts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ phone: $json.contact.phone, tags: ['lead-' + $json.ai.lead_score, 'intent-' + $json.ai.intent] }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "wacrm API key"
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000116",
+      "name": "Needs a human?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "00000000-0000-4000-8000-000000000115",
+              "leftValue": "={{ $('Parse AI result').item.json.ai.needs_human || $('Parse AI result').item.json.ai.lead_score === 'hot' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000117",
+      "name": "Alert sales on Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        2000,
+        -120
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#sales-leads"
+        },
+        "text": "=:fire: *{{ $('Parse AI result').item.json.ai.lead_score.toUpperCase() }} lead* — {{ $('Parse AI result').item.json.contact.name || $('Parse AI result').item.json.contact.phone }}\n> {{ $('Parse AI result').item.json.text }}\n*Intent:* {{ $('Parse AI result').item.json.ai.intent }} · *Summary:* {{ $('Parse AI result').item.json.ai.summary }}\n*Suggested reply:* {{ $('Parse AI result').item.json.ai.suggested_reply }}",
+        "otherOptions": {}
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "",
+          "name": "Slack"
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000118",
+      "name": "Log lead to Google Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2220,
+        -120
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "https://docs.google.com/spreadsheets/d/REPLACE_WITH_YOUR_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "received_at": "={{ $now.toISO() }}",
+            "name": "={{ $('Parse AI result').item.json.contact.name }}",
+            "phone": "={{ $('Parse AI result').item.json.contact.phone }}",
+            "score": "={{ $('Parse AI result').item.json.ai.lead_score }}",
+            "intent": "={{ $('Parse AI result').item.json.ai.intent }}",
+            "summary": "={{ $('Parse AI result').item.json.ai.summary }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets"
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000119",
+      "name": "Send instant reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2000,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WACRM_BASE_URL }}/api/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ to: $('Parse AI result').item.json.contact.phone, type: 'text', text: $('Parse AI result').item.json.ai.suggested_reply }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "wacrm API key"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "wacrm webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Text message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text message?": {
+      "main": [
+        [
+          {
+            "node": "Get contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get contact": {
+      "main": [
+        [
+          {
+            "node": "Collect context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect context": {
+      "main": [
+        [
+          {
+            "node": "Claude · qualify lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude · qualify lead": {
+      "main": [
+        [
+          {
+            "node": "Parse AI result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI result": {
+      "main": [
+        [
+          {
+            "node": "Tag contact in wacrm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tag contact in wacrm": {
+      "main": [
+        [
+          {
+            "node": "Needs a human?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs a human?": {
+      "main": [
+        [
+          {
+            "node": "Alert sales on Slack",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send instant reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert sales on Slack": {
+      "main": [
+        [
+          {
+            "node": "Log lead to Google Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "name": "svlynna"
+    },
+    {
+      "name": "wacrm"
+    },
+    {
+      "name": "AI"
+    },
+    {
+      "name": "CRM"
+    }
+  ],
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "author": "svlynna"
+  }
+}

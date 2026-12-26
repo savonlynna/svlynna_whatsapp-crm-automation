@@ -1,0 +1,251 @@
+{
+  "name": "svlynna · 02 Website form → WhatsApp welcome",
+  "nodes": [
+    {
+      "id": "00000000-0000-4000-8000-000000000202",
+      "name": "Note 0201",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -300
+      ],
+      "parameters": {
+        "content": "## 02 · Website form → WhatsApp\n\nAny site form (Webflow, WordPress, Typeform, custom) POSTs `name, phone, email, company, interest` here. The contact is created in wacrm with tags, then gets an approved WhatsApp template within seconds.\n\nPhone must be E.164 (`+14155550123`); the Normalize step fixes common formats.",
+        "width": 480,
+        "height": 220
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000203",
+      "name": "Form webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "web-form-lead",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "a1b2c3d4-0002-4000-8000-000000000002"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000204",
+      "name": "Normalize lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Accept JSON or form-encoded bodies and normalize the phone to E.164.\nconst b = $json.body || {};\nlet phone = String(b.phone || '').replace(/[^\\d+]/g, '');\nif (phone.startsWith('00')) phone = '+' + phone.slice(2);\nconst defaultCc = $env.DEFAULT_COUNTRY_CODE || '+1';\nif (!phone.startsWith('+')) phone = defaultCc + phone.replace(/^0/, '');\nconst valid = /^\\+\\d{8,15}$/.test(phone);\nreturn { json: {\n  valid,\n  name: String(b.name || '').trim(),\n  email: String(b.email || '').trim() || null,\n  company: String(b.company || '').trim() || null,\n  interest: String(b.interest || 'general').trim().toLowerCase(),\n  phone,\n} };"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000206",
+      "name": "Valid phone?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "00000000-0000-4000-8000-000000000205",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000207",
+      "name": "Create contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WACRM_BASE_URL }}/api/v1/contacts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ phone: $json.phone, name: $json.name, email: $json.email, company: $json.company, tags: ['web-form', 'interest-' + $json.interest] }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "wacrm API key"
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000208",
+      "name": "Send welcome template",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WACRM_BASE_URL }}/api/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ to: $('Normalize lead').item.json.phone, type: 'template', template: { name: 'welcome_lead', language: 'en_US', params: [$('Normalize lead').item.json.name || 'there'] } }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "wacrm API key"
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000209",
+      "name": "Respond OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, message: 'Thanks! We just sent you a WhatsApp message.' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000210",
+      "name": "Respond invalid",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        120
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, message: 'Please enter a valid mobile number with country code.' } }}",
+        "options": {
+          "responseCode": 422
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Form webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize lead": {
+      "main": [
+        [
+          {
+            "node": "Valid phone?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid phone?": {
+      "main": [
+        [
+          {
+            "node": "Create contact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond invalid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create contact": {
+      "main": [
+        [
+          {
+            "node": "Send welcome template",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send welcome template": {
+      "main": [
+        [
+          {
+            "node": "Respond OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "name": "svlynna"
+    },
+    {
+      "name": "wacrm"
+    },
+    {
+      "name": "lead-capture"
+    }
+  ],
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "author": "svlynna"
+  }
+}

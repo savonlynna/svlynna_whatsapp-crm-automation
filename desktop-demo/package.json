@@ -1,0 +1,40 @@
+{
+  "name": "svlynna-whatsapp-crm-demo",
+  "productName": "svlynna WhatsApp CRM Automation Demo",
+  "version": "1.0.0",
+  "description": "Desktop demo of an AI-powered WhatsApp CRM with n8n automations, by svlynna.",
+  "main": "main.js",
+  "author": "svlynna",
+  "license": "MIT",
+  "scripts": {
+    "sync-workflows": "node scripts/sync-workflows.js",
+    "start": "npm run sync-workflows && electron .",
+    "dist": "npm run sync-workflows && electron-builder --win portable"
+  },
+  "build": {
+    "appId": "com.svlynna.whatsappcrm.demo",
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "renderer/assets/icon.png"
+    },
+    "portable": {
+      "artifactName": "svlynna-WhatsApp-CRM-Demo-${version}.exe"
+    },
+    "directories": {
+      "output": "dist"
+    }
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

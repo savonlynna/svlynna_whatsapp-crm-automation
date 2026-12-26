@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;" />
+  <title>svlynna · WhatsApp CRM Automation</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <aside class="rail">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">sv</span>
+      <span class="brand-name">svlynna<small>WhatsApp CRM</small></span>
+    </div>
+    <nav aria-label="Main">
+      <button class="nav" data-view="overview" aria-current="page">Overview</button>
+      <button class="nav" data-view="inbox">Inbox <span class="badge" id="unread-badge"></span></button>
+      <button class="nav" data-view="pipeline">Pipeline</button>
+      <button class="nav" data-view="automations">Automations</button>
+      <button class="nav" data-view="settings">Settings</button>
+    </nav>
+    <div class="mode" id="mode-pill" title="Change in Settings">Demo mode · sample data</div>
+  </aside>
+
+  <main id="app" tabindex="-1">
+    <!-- Overview -->
+    <section class="view" id="view-overview">
+      <header class="view-head">
+        <h1 id="biz-name"></h1>
+        <p class="lede">Every WhatsApp message is read, scored and routed in seconds. People only handle what needs a person.</p>
+      </header>
+      <dl class="ledger" id="kpis"></dl>
+      <div class="split">
+        <section>
+          <h2>Leads by AI score, last 7 days</h2>
+          <div class="scorebar" id="scorebar"></div>
+          <ul class="score-legend" id="score-legend"></ul>
+        </section>
+        <section>
+          <h2>What the automations did today</h2>
+          <ol class="activity" id="activity"></ol>
+        </section>
+      </div>
+    </section>
+
+    <!-- Inbox -->
+    <section class="view inbox" id="view-inbox" hidden>
+      <div class="conv-list" id="conv-list" role="listbox" aria-label="Conversations"></div>
+      <div class="thread" id="thread"></div>
+      <aside class="ai-panel" id="ai-panel" aria-label="AI qualification"></aside>
+    </section>
+
+    <!-- Pipeline -->
+    <section class="view" id="view-pipeline" hidden>
+      <header class="view-head">
+        <h1>Pipeline</h1>
+        <p class="lede">Drag a deal to move it. Deals created by automations land in New.</p>
+      </header>
+      <div class="board" id="board"></div>
+    </section>
+
+    <!-- Automations -->
+    <section class="view" id="view-automations" hidden>
+      <header class="view-head row">
+        <div>
+          <h1>Automations</h1>
+          <p class="lede">These are the real n8n workflows shipped with this project, drawn from their JSON files.</p>
+        </div>
+        <label class="wf-pick">Workflow
+          <select id="wf-select"></select>
+        </label>
+      </header>
+      <p class="wf-desc" id="wf-desc"></p>
+      <div class="canvas-wrap">
+        <svg id="wf-canvas" role="img" aria-label="Workflow diagram"></svg>
+      </div>
+      <div class="runner">
+        <div class="runner-controls" id="runner-controls"></div>
+        <ol class="runlog" id="runlog" aria-live="polite"></ol>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section class="view" id="view-settings" hidden>
+      <header class="view-head">
+        <h1>Settings</h1>
+      </header>
+      <div class="settings">
+        <fieldset>
+          <legend>AI mode</legend>
+          <label class="radio"><input type="radio" name="mode" value="demo" checked />
+            <span><b>Demo</b><br />Uses built-in sample answers. Works offline, costs nothing.</span></label>
+          <label class="radio"><input type="radio" name="mode" value="live" />
+            <span><b>Live</b><br />Sends test messages to Claude (claude-haiku-5-5) with your own API key.</span></label>
+        </fieldset>
+        <fieldset>
+          <legend>Anthropic API key</legend>
+          <p class="hint">Stored encrypted on this computer with your system keychain. It is only used for the test messages you run.</p>
+          <div class="keyrow">
+            <input id="key-input" type="password" autocomplete="off" placeholder="sk-ant-…" aria-label="Anthropic API key" />
+            <button class="btn" id="key-save">Save key</button>
+            <button class="btn ghost" id="key-clear">Remove key</button>
+          </div>
+          <p class="status" id="key-status" role="status"></p>
+        </fieldset>
+        <fieldset>
+          <legend>About this demo</legend>
+          <p>Built by <b>svlynna</b> as a portfolio project: an AI-powered WhatsApp CRM with n8n automations.</p>
+          <p>The CRM is based on <a href="https://github.com/ArnasDon/wacrm">wacrm</a> by Arnas Donauskas (MIT licence).
+            The n8n workflows, Claude lead qualification and this desktop demo were added by svlynna.</p>
+          <p>Hire me: <a href="https://www.upwork.com/freelancers/svlynna">Upwork profile</a> ·
+            Source: <a href="https://github.com/savonlynna/svlynna_whatsapp-crm-automation">GitHub</a></p>
+        </fieldset>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="data.js"></script>
+  <script src="workflows.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
