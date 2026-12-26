@@ -3,13 +3,10 @@
 A portfolio build by svlynna. It is a working demo, not client work: the
 contacts and conversations in the demo are sample data.
 
-## Upwork portfolio entry (ready to paste)
+## Portfolio entry (ready to paste)
 
 **Project title**
 AI WhatsApp CRM: lead scoring, instant replies and n8n automations
-
-**Your role**
-Solo developer: automation design, AI integration, desktop demo
 
 **Project description**
 I turned an open-source WhatsApp CRM (a shared inbox, contacts and sales pipeline) into an AI sales assistant. Every incoming message is scored hot, warm or cold, tagged by intent and summarised. Simple questions get an instant reply in the customer's language, and hot leads and complaints go to a person on Slack and in a Google Sheet. Four n8n workflows add web-form follow-up, nudges and a morning digest. A portfolio demo for Windows runs offline on sample data.
