@@ -93,8 +93,3 @@ The CRM itself is [**wacrm**](https://github.com/ArnasDon/wacrm) by Arnas
 Donauskas, MIT licence. This project adds the n8n automation pack, the Claude
 lead-qualification design, and the desktop demo. Both are MIT; see
 [LICENSE](LICENSE).
-
----
-
-Built by **svlynna**, freelance AI automation and software developer.
-Need something like this for your business? [Hire me on Upwork](https://www.upwork.com/freelancers/svlynna).
