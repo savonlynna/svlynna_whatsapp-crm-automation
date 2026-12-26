@@ -25,8 +25,8 @@ n8n · CRM Automation · Chatbot Development · AI Automation · Business Proces
 | 5 | `screenshots/5-daily-digest-workflow-running.png` | The morning digest workflow running |
 
 **Links**
-- Code: https://github.com/savonlynna/svlynna_whatsapp-crm-automation
-- Windows demo: https://github.com/savonlynna/svlynna_whatsapp-crm-automation/releases/latest
+- Code: https://github.com/savonlynna/whatsapp-crm-automation
+- Windows demo: https://github.com/savonlynna/whatsapp-crm-automation/releases/latest
 
 ## Case study
 
@@ -117,6 +117,6 @@ under MIT.
 > I built an AI layer for a WhatsApp CRM. It scores every lead, answers simple
 > questions instantly in the customer's language, and routes hot leads and
 > complaints to Slack and a Google Sheet through n8n. Try the offline Windows demo, with no account or key needed:
-> https://github.com/savonlynna/svlynna_whatsapp-crm-automation/releases/latest
-> (code: https://github.com/savonlynna/svlynna_whatsapp-crm-automation). I'd
+> https://github.com/savonlynna/whatsapp-crm-automation/releases/latest
+> (code: https://github.com/savonlynna/whatsapp-crm-automation). I'd
 > set up the same flow on your WhatsApp number and tools.
